@@ -2,7 +2,6 @@
 WhatsApp LiveKit AI Agent
 =========================
 Voice AI agent using LiveKit Agents framework with STT, LLM, and TTS pipeline.
-Compatible with livekit-agents 1.2.x
 """
 
 import os
@@ -11,7 +10,7 @@ import logging
 from dotenv import load_dotenv
 
 from livekit import agents, rtc
-from livekit.agents import AgentSession, Agent, RoomInputOptions
+from livekit.agents import AgentSession, Agent, room_io
 from livekit.plugins import openai, deepgram, cartesia, silero, noise_cancellation
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
@@ -106,10 +105,11 @@ async def entrypoint(ctx: agents.JobContext):
         turn_detection=MultilingualModel(),
     )
     
-    # Configure room input options with noise cancellation for telephony
-    # Using livekit-agents 1.2.x API
-    room_input_options = RoomInputOptions(
-        noise_cancellation=noise_cancellation.BVCTelephony(),
+    # Configure room options with noise cancellation for telephony
+    room_options = room_io.RoomOptions(
+        audio_input=room_io.AudioInputOptions(
+            noise_cancellation=noise_cancellation.BVCTelephony(),
+        ),
     )
     
     # Start the agent session - this will publish audio tracks
@@ -117,7 +117,7 @@ async def entrypoint(ctx: agents.JobContext):
     await session.start(
         room=ctx.room,
         agent=WhatsAppAssistant(),
-        room_input_options=room_input_options,
+        room_options=room_options,
     )
     
     # CRITICAL: Generate greeting IMMEDIATELY to publish audio track
