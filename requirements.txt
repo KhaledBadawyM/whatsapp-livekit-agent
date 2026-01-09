@@ -1,0 +1,16 @@
+# LiveKit SDK
+livekit-agents==1.2.9
+livekit-api>=1.1.0
+
+# LiveKit Plugins (Pinned to 1.2.9 for compatibility)
+livekit-plugins-openai==1.2.9
+livekit-plugins-deepgram==1.2.9
+livekit-plugins-cartesia==1.2.9
+livekit-plugins-silero==1.2.9
+livekit-plugins-turn-detector==1.2.9
+
+# FastAPI Server
+fastapi==0.109.2
+uvicorn==0.27.1
+python-dotenv==1.0.1
+aiohttp~=3.10
