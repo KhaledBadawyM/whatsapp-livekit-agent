@@ -74,11 +74,8 @@ async def entrypoint(ctx: agents.JobContext):
     """
     logger.info(f"🚀 Agent job started for room: {ctx.room.name}")
     
-    # Wait for the room connection to be established
-    await ctx.connect()
-    logger.info("✅ Agent connected to LiveKit room")
-    
     # Create the agent session with STT, LLM, TTS, and turn detection
+    # Note: session.start() will connect to the room internally
     session = AgentSession(
         # Speech-to-Text: Deepgram Nova 2
         stt=deepgram.STT(
@@ -106,10 +103,16 @@ async def entrypoint(ctx: agents.JobContext):
     )
     
     # Configure room options with noise cancellation for telephony
+    # CRITICAL: Include CONNECTOR participant kind for WhatsApp calls
     room_options = room_io.RoomOptions(
         audio_input=room_io.AudioInputOptions(
             noise_cancellation=noise_cancellation.BVCTelephony(),
         ),
+        participant_kinds=[
+            rtc.ParticipantKind.PARTICIPANT_KIND_SIP,
+            rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
+            rtc.ParticipantKind.PARTICIPANT_KIND_CONNECTOR,  # WhatsApp connector
+        ],
     )
     
     # Start the agent session - this will publish audio tracks
@@ -120,21 +123,21 @@ async def entrypoint(ctx: agents.JobContext):
         room_options=room_options,
     )
     
-    # CRITICAL: Generate greeting IMMEDIATELY to publish audio track
-    # This signals to LiveKit that we're ready to receive the WhatsApp call
-    logger.info("🎤 Generating greeting (publishing audio)...")
-    await session.generate_reply(
-        instructions="Greet the caller warmly. Say: Hello! Thank you for calling. How can I help you today?"
-    )
-    logger.info("✅ Greeting audio published")
-    
-    # Set up event handlers for when the WhatsApp caller connects
+    # Wait for WhatsApp participant to connect before greeting
     logger.info("⏳ Waiting for WhatsApp caller to connect...")
+    
+    # Event to signal when WhatsApp participant connects
+    caller_connected = asyncio.Event()
+    caller_identity = None
     
     @ctx.room.on("participant_connected")
     def on_participant_connected(participant: rtc.RemoteParticipant):
-        if participant.identity != ctx.room.local_participant.identity:
+        nonlocal caller_identity
+        # Check if this is not the agent itself
+        if participant.identity != ctx.room.local_participant.identity and not participant.identity.startswith("agent-"):
             logger.info(f"👤 WhatsApp caller connected: {participant.identity}")
+            caller_identity = participant.identity
+            caller_connected.set()
     
     @ctx.room.on("track_subscribed")
     def on_track_subscribed(
@@ -144,6 +147,21 @@ async def entrypoint(ctx: agents.JobContext):
     ):
         if track.kind == rtc.TrackKind.KIND_AUDIO:
             logger.info(f"🔊 Audio track received from: {participant.identity}")
+    
+    # Wait for caller to connect (with timeout)
+    try:
+        await asyncio.wait_for(caller_connected.wait(), timeout=30.0)
+        logger.info(f"✅ Caller {caller_identity} connected, now greeting...")
+        
+        # NOW generate the greeting - caller is in the room and can hear it
+        logger.info("🎤 Generating greeting...")
+        await session.generate_reply(
+            instructions="Greet the caller warmly. Say: Hello! Thank you for calling. How can I help you today?"
+        )
+        logger.info("✅ Greeting delivered to caller")
+        
+    except asyncio.TimeoutError:
+        logger.warning("⚠️ Timeout waiting for caller to connect")
     
     # Keep the session running until room is disconnected
     # Use an event to wait for disconnection
